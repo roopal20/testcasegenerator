@@ -1,0 +1,230 @@
+analyze_requirements:
+  description: >
+    Review and enrich the requirements fetched from Jira issue {jira_issue_key}
+    for feature "{feature_name}".
+
+    Raw Requirements from Jira:
+    ---
+    {requirements}
+    ---
+
+    Your job:
+    1. Restructure requirements into: User Story, Acceptance Criteria, Business Rules,
+       API/Integration points, Non-Functional Requirements, Dependencies, Assumptions
+    2. Flag ambiguities or missing acceptance criteria
+    3. If linked issues or sub-tasks are referenced but details are missing, use
+       jira_fetch_requirements to pull them
+    4. Produce a clean, test-ready requirements document
+
+    Output as structured Markdown.
+  expected_output: >
+    A structured requirements document with clear sections, numbered acceptance
+    criteria, and an Ambiguities/Open Questions section if needed.
+  agent: requirements_analyst
+  output_file: output/requirements_analyzed.md
+
+generate_test_scenarios:
+  description: >
+    Design high-end, strategic test scenarios for "{feature_name}" (Jira: {jira_issue_key})
+    based on the analyzed requirements from the previous task.
+
+    Use the analyzed requirements output from analyze_requirements as your primary
+    source. The raw Jira requirements are also available for reference:
+    ---
+    {requirements}
+    ---
+
+    Generate scenario-level tests (NOT detailed step-by-step test cases). For each
+    scenario include:
+    - Scenario ID (SC-001, SC-002, ...)
+    - Title
+    - Category (E2E Journey / Risk-Based / Security / Performance / Data Integrity /
+      Compliance / Negative Path / Recovery / Concurrency / Accessibility)
+    - Risk Level (Critical / High / Medium / Low)
+    - Objective (what this scenario validates and why it matters)
+    - Persona / Actor (e.g. new user, admin, attacker, system under load)
+    - Preconditions
+    - High-Level Flow (bullet points, not numbered steps)
+    - Key Data Variations to exercise
+    - Expected Outcome
+    - Requirement / AC Traceability
+
+    Cover at minimum:
+    1. Primary end-to-end user journey
+    2. Critical failure / recovery paths
+    3. Security and abuse scenarios
+    4. Boundary and data integrity scenarios
+    5. Performance or SLA-sensitive paths (if NFRs exist)
+    6. Cross-feature integration scenarios
+
+    Think like a principal architect — prioritize by business risk, not just AC count.
+  expected_output: >
+    A Markdown scenario catalog with a risk-prioritized summary table and detailed
+    scenario sections. Minimum 8 scenarios unless requirements are trivial.
+  agent: senior_scenario_architect
+  context:
+    - analyze_requirements
+  output_file: output/test_scenarios.md
+
+write_test_cases:
+  description: >
+    Generate detailed functional (manual/UI) test cases for "{feature_name}" based
+    on the analyzed requirements and high-end test scenarios from prior tasks.
+
+    Use the analyzed requirements and scenario catalog (SC-*) from context as your
+    primary sources. Raw Jira requirements for reference:
+    ---
+    {requirements}
+    ---
+
+    Expand each relevant scenario (SC-*) into one or more detailed test cases.
+
+    For each test case include:
+    - Test Case ID (TC-001, TC-002, ...)
+    - Linked Scenario ID (SC-xxx)
+    - Title
+    - Priority (High / Medium / Low)
+    - Test Type (Functional / Negative / Boundary / Integration / Security)
+    - Preconditions
+    - Test Steps (numbered)
+    - Expected Result
+    - Requirement Traceability
+
+    Output as structured Markdown. Do NOT include API tests — those are handled separately.
+  expected_output: >
+    A Markdown document with a summary table of all functional test cases followed by
+    detailed test case sections. Minimum 6 test cases unless requirements are trivial.
+  agent: test_case_writer
+  context:
+    - analyze_requirements
+    - generate_test_scenarios
+  output_file: output/test_cases_draft.md
+
+write_api_test_cases:
+  description: >
+    Generate API-specific test cases for "{feature_name}" targeting base URL
+    {api_base_url}, guided by requirements and test scenarios.
+
+    Requirements:
+    ---
+    {requirements}
+    ---
+
+    Use test scenarios (especially Security, Performance, Data Integrity categories)
+    to drive API coverage.
+
+    For each API test case include:
+    - Test Case ID (API-001, API-002, ...)
+    - Linked Scenario ID (SC-xxx, if applicable)
+    - Title
+    - HTTP Method and Endpoint (full path)
+    - Priority (High / Medium / Low)
+    - Test Type (API / Auth / Contract / Performance / Security)
+    - Request Headers (if any)
+    - Request Body / Query Params (JSON examples)
+    - Expected Status Code
+    - Expected Response Body / Schema validation points
+    - Requirement Traceability
+
+    Cover at minimum:
+    1. Happy path for each endpoint
+    2. Invalid payload / missing required fields (400)
+    3. Unauthorized / forbidden access (401/403)
+    4. Not found scenarios (404) where applicable
+    5. Rate limiting / account lockout (429/423) if specified
+    6. Response time SLA if specified in NFRs
+
+    Output as structured Markdown.
+  expected_output: >
+    A Markdown API test suite with summary table and detailed API test case sections.
+    Minimum 6 API test cases.
+  agent: api_test_engineer
+  context:
+    - analyze_requirements
+    - generate_test_scenarios
+  output_file: output/api_test_cases_draft.md
+
+review_test_cases:
+  description: >
+    Review ALL artifacts for feature "{feature_name}" — test scenarios, functional
+    test cases, and API test cases — against the original requirements.
+
+    Original Requirements (from Jira {jira_issue_key}):
+    ---
+    {requirements}
+    ---
+
+    Your review must:
+    1. Verify every Critical/High risk scenario (SC-*) has corresponding test cases
+    2. Merge functional and API coverage into one coherent suite
+    3. Add missing scenarios or test cases, fix vague steps, remove duplicates
+    4. Assign consistent IDs (SC-*, TC-*, API-*)
+    5. Add a Coverage Matrix mapping requirements and scenarios to test case IDs
+    6. Add a brief Risk Assessment for untested areas
+
+    Produce the final, production-ready combined test suite.
+  expected_output: >
+    A polished Markdown test suite with: Executive Summary, Scenario Coverage Matrix,
+    Test Scenarios summary, Functional Test Cases, API Test Cases, and Risk Assessment.
+  agent: test_case_reviewer
+  context:
+    - generate_test_scenarios
+    - write_test_cases
+    - write_api_test_cases
+  output_file: output/test_cases_final.md
+
+generate_pytest_code:
+  description: >
+    Generate executable pytest code from the reviewed API test cases for
+    {feature_name}. Base URL: {api_base_url}
+
+    Use the reviewed API test cases from the previous review task context.
+
+    Requirements for generated code:
+    1. Use pytest with httpx (sync client via httpx.Client)
+    2. Import fixtures from conftest.py: api_client, base_url, auth_headers
+    3. One test function per API test case (name: test_api_XXX_snake_case_title)
+    4. Use @pytest.mark.parametrize where multiple similar cases share logic
+    5. Assert status codes and key response fields explicitly
+    6. Include docstrings referencing the API test case ID (e.g. API-001)
+    7. Use environment variable API_BASE_URL with fallback to {api_base_url}
+    8. Never embed real credentials — use auth_headers fixture or env vars
+    9. Add a module-level comment with run instructions
+
+    Output ONLY valid Python code — no markdown fences, no prose outside comments.
+  expected_output: >
+    A complete, runnable pytest module implementing all reviewed API test cases.
+    Code must be syntactically valid Python 3.10+.
+  agent: api_test_engineer
+  context:
+    - review_test_cases
+  output_file: output/tests/test_{feature_slug}.py
+
+publish_to_jira:
+  description: >
+    Publish all finalized test cases from the reviewed test suite to Jira.
+
+    Feature: {feature_name}
+    Source Jira issue: {jira_issue_key}
+    Jira enabled: {jira_enabled}
+    Parent issue key (link related): {jira_parent_key}
+
+    If jira_enabled is "false", write a short Markdown note explaining Jira was
+    skipped and list the test case IDs that would have been published. Do NOT
+    call the Jira tool.
+
+    If jira_enabled is "true":
+    1. Parse every test case (TC-* and API-*) from the reviewed suite
+    2. Call jira_create_test_case once per test case with all fields populated
+    3. Pass parent_issue_key (default to {jira_issue_key} if not set) to link each issue
+    4. Track successes and failures
+    5. Write a publish summary with Jira issue keys created
+
+    Be thorough — publish ALL test cases, not just a sample.
+  expected_output: >
+    A Markdown publish report listing each test case ID, title, and Jira issue key
+    (or skip notice if Jira disabled).
+  agent: test_case_reviewer
+  context:
+    - review_test_cases
+  output_file: output/jira_publish_report.md

@@ -1,0 +1,9 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+output/*.md
+output/tests/*.py
+!output/.gitkeep
+!output/tests/.gitkeep
+.pytest_cache/
